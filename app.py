@@ -211,6 +211,20 @@ st.markdown("""
         font-weight: 600 !important;
     }
     
+    /* Nome do arquivo e tamanho */
+    .stFileUploader [data-testid="stFileUploaderFileName"] {
+        color: #000000 !important;
+        font-weight: 600 !important;
+    }
+    
+    .stFileUploader [data-testid="stFileUploaderFileSize"] {
+        color: #000000 !important;
+    }
+    
+    .stFileUploader span {
+        color: #000000 !important;
+    }
+    
     /* Métricas compactas */
     [data-testid="stMetricValue"] {
         font-size: 1.1rem;

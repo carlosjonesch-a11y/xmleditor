@@ -553,7 +553,7 @@ def main():
             if info['chave_acesso']:
                 st.markdown(f'''
                 <div style="margin-top: 0.5rem;">
-                    <span style="font-size: 0.7rem; color: #6c757d; font-weight: 600;">🔑 CHAVE DE ACESSO</span>
+                    <span style="font-size: 0.7rem; color: white; font-weight: 600;">🔑 CHAVE DE ACESSO</span>
                     <div class="chave-box">{info['chave_acesso']}</div>
                 </div>
                 ''', unsafe_allow_html=True)
@@ -579,7 +579,7 @@ def main():
             )
             
             # Exibição visual dos 6 campos (somente leitura)
-            st.markdown('<p style="font-size: 0.75rem; color: #6c757d; margin-bottom: 0.5rem; margin-top: 0.8rem;">📋 <b>Campos que serão alterados:</b></p>', unsafe_allow_html=True)
+            st.markdown('<p style="font-size: 0.75rem; color: white; margin-bottom: 0.5rem; margin-top: 0.8rem;">📋 <b>Campos que serão alterados:</b></p>', unsafe_allow_html=True)
             
             c1, c2 = st.columns(2)
             with c1:

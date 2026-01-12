@@ -1,6 +1,6 @@
 """
 Editor de XML de Nota Fiscal Eletrônica
-Aplicação Streamlit para edição do valor total da NF-e
+Aplicação Streamlit para edição dos valores da NF-e
 """
 
 import streamlit as st
@@ -8,6 +8,8 @@ from xml_handler import (
     parse_xml,
     extract_nfe_info,
     update_valor_total,
+    update_valores_nfe,
+    extract_valores_detalhados,
     format_currency
 )
 
@@ -326,7 +328,7 @@ def main():
     st.markdown("""
     <div class="header">
         <h1>📄 Editor de NF-e</h1>
-        <p>Edite o valor total da Nota Fiscal Eletrônica</p>
+        <p>Edite os valores da Nota Fiscal Eletrônica</p>
     </div>
     """, unsafe_allow_html=True)
     
@@ -335,6 +337,8 @@ def main():
         st.session_state.xml_content = None
     if 'nfe_info' not in st.session_state:
         st.session_state.nfe_info = None
+    if 'valores_detalhados' not in st.session_state:
+        st.session_state.valores_detalhados = None
     if 'modified' not in st.session_state:
         st.session_state.modified = False
     if 'file_name' not in st.session_state:
@@ -370,9 +374,17 @@ def main():
         info = extract_nfe_info(root)
         st.session_state.nfe_info = info
         
+        # Extrai valores detalhados
+        valores_det = extract_valores_detalhados(root)
+        st.session_state.valores_detalhados = valores_det
+        
         # Guarda valor original
         if 'valor_original' not in st.session_state:
             st.session_state.valor_original = info['valor_total']
+        
+        # Guarda valores originais detalhados
+        if 'valores_originais' not in st.session_state:
+            st.session_state.valores_originais = valores_det.copy()
         
         # Container principal
         st.markdown('<div class="main-card">', unsafe_allow_html=True)
@@ -550,26 +562,94 @@ def main():
         
         with col2:
             st.markdown('<div class="main-card">', unsafe_allow_html=True)
-            st.markdown('<div class="section-title">✏️ Editar Valor Total</div>', unsafe_allow_html=True)
+            st.markdown('<div class="section-title">✏️ Editar Valores</div>', unsafe_allow_html=True)
             
-            novo_valor = st.number_input(
-                "Novo Valor (R$)",
-                min_value=0.0,
-                value=info['valor_total'] or 0.0,
-                step=0.01,
-                format="%.2f"
-            )
+            # Obtém valores detalhados
+            valores_det = st.session_state.valores_detalhados or {}
+            
+            st.markdown('<p style="font-size: 0.75rem; color: #6c757d; margin-bottom: 0.5rem;">📦 <b>Valores do Item</b></p>', unsafe_allow_html=True)
+            
+            c1, c2 = st.columns(2)
+            with c1:
+                novo_vUnCom = st.number_input(
+                    "Valor Unitário Comercial",
+                    min_value=0.0,
+                    value=valores_det.get('vUnCom') or 0.0,
+                    step=0.01,
+                    format="%.6f",
+                    key="vUnCom"
+                )
+            with c2:
+                novo_vUnTrib = st.number_input(
+                    "Valor Unitário Tributável",
+                    min_value=0.0,
+                    value=valores_det.get('vUnTrib') or 0.0,
+                    step=0.01,
+                    format="%.6f",
+                    key="vUnTrib"
+                )
+            
+            c1, c2 = st.columns(2)
+            with c1:
+                novo_vProd_item = st.number_input(
+                    "Valor Produto (Item)",
+                    min_value=0.0,
+                    value=valores_det.get('vProd_item') or 0.0,
+                    step=0.01,
+                    format="%.2f",
+                    key="vProd_item"
+                )
+            with c2:
+                novo_vItem = st.number_input(
+                    "Valor do Item",
+                    min_value=0.0,
+                    value=valores_det.get('vItem') or 0.0,
+                    step=0.01,
+                    format="%.2f",
+                    key="vItem"
+                )
+            
+            st.markdown('<p style="font-size: 0.75rem; color: #6c757d; margin-bottom: 0.5rem; margin-top: 0.5rem;">💰 <b>Totais da Nota</b></p>', unsafe_allow_html=True)
+            
+            c1, c2 = st.columns(2)
+            with c1:
+                novo_vProd_total = st.number_input(
+                    "Total Produtos",
+                    min_value=0.0,
+                    value=valores_det.get('vProd_total') or 0.0,
+                    step=0.01,
+                    format="%.2f",
+                    key="vProd_total"
+                )
+            with c2:
+                novo_vNF = st.number_input(
+                    "Valor Total NF",
+                    min_value=0.0,
+                    value=valores_det.get('vNF') or 0.0,
+                    step=0.01,
+                    format="%.2f",
+                    key="vNF"
+                )
             
             c1, c2 = st.columns(2)
             
             with c1:
-                if st.button("🔄 Aplicar", use_container_width=True):
-                    modified_xml = update_valor_total(st.session_state.xml_content, novo_valor)
+                if st.button("🔄 Aplicar Todos", use_container_width=True):
+                    novos_valores = {
+                        'vUnCom': novo_vUnCom,
+                        'vUnTrib': novo_vUnTrib,
+                        'vProd_item': novo_vProd_item,
+                        'vItem': novo_vItem,
+                        'vProd_total': novo_vProd_total,
+                        'vNF': novo_vNF
+                    }
+                    modified_xml = update_valores_nfe(st.session_state.xml_content, novos_valores)
                     if modified_xml:
                         st.session_state.modified = True
                         st.session_state.modified_xml = modified_xml
-                        st.session_state.nfe_info['valor_total'] = novo_valor
-                        st.success("✅ Alterado!")
+                        st.session_state.nfe_info['valor_total'] = novo_vNF
+                        st.session_state.valores_detalhados = novos_valores
+                        st.success("✅ Valores alterados!")
                         st.balloons()
                     else:
                         st.error("❌ Erro!")
@@ -589,15 +669,16 @@ def main():
             
             # Comparação
             if st.session_state.modified:
-                valor_original = st.session_state.get('valor_original', 0) or 0
-                diferenca = novo_valor - valor_original
+                valores_originais = st.session_state.get('valores_originais', {})
+                valor_original = valores_originais.get('vNF', 0) or 0
+                diferenca = novo_vNF - valor_original
                 
                 st.markdown("---")
                 st.markdown(f'''
                 <div style="font-size: 0.8rem;">
                     <table class="valores-table">
                         <tr><td>Original:</td><td>{format_currency(valor_original)}</td></tr>
-                        <tr><td>Novo:</td><td>{format_currency(novo_valor)}</td></tr>
+                        <tr><td>Novo:</td><td>{format_currency(novo_vNF)}</td></tr>
                         <tr><td>Diferença:</td><td style="color: {'#28a745' if diferenca >= 0 else '#dc3545'};">{'+' if diferenca >= 0 else ''}{format_currency(diferenca)}</td></tr>
                     </table>
                 </div>

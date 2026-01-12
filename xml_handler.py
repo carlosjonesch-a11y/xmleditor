@@ -274,6 +274,171 @@ def update_valor_total(xml_content: bytes, novo_valor: float) -> Optional[bytes]
         return None
 
 
+def update_valores_nfe(xml_content: bytes, valores: Dict[str, float]) -> Optional[bytes]:
+    """
+    Atualiza múltiplos valores da NF-e usando manipulação de string/regex.
+    Preserva a estrutura original do XML.
+    
+    Args:
+        xml_content: Conteúdo original do XML em bytes
+        valores: Dicionário com os valores a atualizar:
+            - vUnCom: Valor unitário comercial
+            - vProd_item: Valor do produto no item
+            - vUnTrib: Valor unitário tributável
+            - vItem: Valor do item
+            - vProd_total: Valor total dos produtos (ICMSTot)
+            - vNF: Valor total da NF
+        
+    Returns:
+        Novo conteúdo XML em bytes ou None se falhar
+    """
+    try:
+        # Remove BOM se existir
+        if xml_content.startswith(b'\xef\xbb\xbf'):
+            has_bom = True
+            xml_content = xml_content[3:]
+        else:
+            has_bom = False
+        
+        # Converte para string
+        xml_str = xml_content.decode('utf-8')
+        
+        # Atualiza vUnCom (valor unitário comercial) - usa 6 casas decimais
+        if 'vUnCom' in valores:
+            pattern = r'(<vUnCom>)([\d.]+)(</vUnCom>)'
+            xml_str = re.sub(pattern, lambda m: f"{m.group(1)}{valores['vUnCom']:.6f}{m.group(3)}", xml_str)
+        
+        # Atualiza vUnTrib (valor unitário tributável) - usa 6 casas decimais
+        if 'vUnTrib' in valores:
+            pattern = r'(<vUnTrib>)([\d.]+)(</vUnTrib>)'
+            xml_str = re.sub(pattern, lambda m: f"{m.group(1)}{valores['vUnTrib']:.6f}{m.group(3)}", xml_str)
+        
+        # Atualiza vProd do item (dentro de <det>) - usa 2 casas decimais
+        if 'vProd_item' in valores:
+            # Encontra e substitui o vProd dentro de <det>...</det>
+            def replace_vprod_det(match):
+                det_content = match.group(0)
+                # Substitui apenas o vProd dentro de <prod>
+                det_content = re.sub(
+                    r'(<prod>.*?<vProd>)([\d.]+)(</vProd>.*?</prod>)',
+                    lambda m: f"{m.group(1)}{valores['vProd_item']:.2f}{m.group(3)}",
+                    det_content,
+                    flags=re.DOTALL
+                )
+                return det_content
+            xml_str = re.sub(r'<det\s+nItem="[^"]*">.*?</det>', replace_vprod_det, xml_str, flags=re.DOTALL)
+        
+        # Atualiza vItem (dentro de <det>) - usa 2 casas decimais
+        if 'vItem' in valores:
+            def replace_vitem_det(match):
+                det_content = match.group(0)
+                det_content = re.sub(
+                    r'(<vItem>)([\d.]+)(</vItem>)',
+                    lambda m: f"{m.group(1)}{valores['vItem']:.2f}{m.group(3)}",
+                    det_content
+                )
+                return det_content
+            xml_str = re.sub(r'<det\s+nItem="[^"]*">.*?</det>', replace_vitem_det, xml_str, flags=re.DOTALL)
+        
+        # Atualiza vProd dentro de ICMSTot - usa 2 casas decimais
+        if 'vProd_total' in valores:
+            pattern = r'(<ICMSTot>.*?<vProd>)([\d.]+)(</vProd>.*?</ICMSTot>)'
+            xml_str = re.sub(pattern, lambda m: f"{m.group(1)}{valores['vProd_total']:.2f}{m.group(3)}", xml_str, flags=re.DOTALL)
+        
+        # Atualiza vNF dentro de ICMSTot - usa 2 casas decimais
+        if 'vNF' in valores:
+            pattern = r'(<ICMSTot>.*?<vNF>)([\d.]+)(</vNF>.*?</ICMSTot>)'
+            xml_str = re.sub(pattern, lambda m: f"{m.group(1)}{valores['vNF']:.2f}{m.group(3)}", xml_str, flags=re.DOTALL)
+        
+        # Converte de volta para bytes
+        new_content = xml_str.encode('utf-8')
+        
+        # Adiciona BOM se tinha originalmente
+        if has_bom:
+            new_content = b'\xef\xbb\xbf' + new_content
+        
+        return new_content
+    
+    except Exception as e:
+        print(f"Erro ao atualizar valores: {e}")
+        return None
+
+
+def extract_valores_detalhados(root: ET.Element) -> Dict[str, Any]:
+    """
+    Extrai os valores detalhados do item da NF-e.
+    
+    Args:
+        root: Elemento raiz do XML
+        
+    Returns:
+        Dicionário com os valores detalhados
+    """
+    ns = detect_namespace(root)
+    
+    valores = {
+        'vUnCom': None,      # Valor unitário comercial
+        'vProd_item': None,  # Valor do produto no item
+        'vUnTrib': None,     # Valor unitário tributável
+        'vItem': None,       # Valor do item
+        'vProd_total': None, # Valor total dos produtos (ICMSTot)
+        'vNF': None          # Valor total da NF
+    }
+    
+    try:
+        # Procura infNFe
+        inf_nfe = None
+        for elem in root.iter():
+            if 'infNFe' in elem.tag:
+                inf_nfe = elem
+                break
+        
+        if inf_nfe is not None:
+            # Busca valores dentro do item (det)
+            for elem in inf_nfe.iter():
+                tag = elem.tag.split('}')[-1] if '}' in elem.tag else elem.tag
+                
+                if tag == 'det':
+                    for child in elem.iter():
+                        child_tag = child.tag.split('}')[-1] if '}' in child.tag else child.tag
+                        
+                        if child_tag == 'vUnCom' and valores['vUnCom'] is None:
+                            valores['vUnCom'] = float(child.text) if child.text else 0.0
+                        elif child_tag == 'vUnTrib' and valores['vUnTrib'] is None:
+                            valores['vUnTrib'] = float(child.text) if child.text else 0.0
+                        elif child_tag == 'vItem' and valores['vItem'] is None:
+                            valores['vItem'] = float(child.text) if child.text else 0.0
+                    
+                    # Busca vProd dentro de prod (no item)
+                    for prod in elem.iter():
+                        prod_tag = prod.tag.split('}')[-1] if '}' in prod.tag else prod.tag
+                        if prod_tag == 'prod':
+                            for prod_child in prod.iter():
+                                prod_child_tag = prod_child.tag.split('}')[-1] if '}' in prod_child.tag else prod_child.tag
+                                if prod_child_tag == 'vProd' and valores['vProd_item'] is None:
+                                    valores['vProd_item'] = float(prod_child.text) if prod_child.text else 0.0
+                            break
+                    break  # Pega apenas o primeiro item
+            
+            # Busca valores em ICMSTot
+            for elem in inf_nfe.iter():
+                tag = elem.tag.split('}')[-1] if '}' in elem.tag else elem.tag
+                
+                if tag == 'ICMSTot':
+                    for child in elem.iter():
+                        child_tag = child.tag.split('}')[-1] if '}' in child.tag else child.tag
+                        if child_tag == 'vProd' and valores['vProd_total'] is None:
+                            valores['vProd_total'] = float(child.text) if child.text else 0.0
+                        elif child_tag == 'vNF' and valores['vNF'] is None:
+                            valores['vNF'] = float(child.text) if child.text else 0.0
+                    break
+    
+    except Exception as e:
+        print(f"Erro ao extrair valores detalhados: {e}")
+    
+    return valores
+
+
 def format_cnpj(cnpj: str) -> str:
     """Formata um CNPJ."""
     if not cnpj:
